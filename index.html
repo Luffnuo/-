@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>يومنا</title>
+<style>
+:root{--bg:#fdf6f0;--card:#fff;--ink:#3b2a2a;--mute:#8a7470;--acc:#e0566b;--line:#f0dfd6;--sel:#ffe3e8;--gold:#f5b301}
+@media (prefers-color-scheme:dark){:root{--bg:#1d1617;--card:#2a2021;--ink:#f6e9e6;--mute:#b59f9b;--acc:#ff7a8d;--line:#3d2f30;--sel:#4a2a31}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.5}
+header{position:sticky;top:0;background:var(--bg);padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;text-align:center;font-weight:700;font-size:20px;border-bottom:1px solid var(--line);z-index:4}
+main{max-width:520px;margin:0 auto;padding:14px 14px 190px}
+#feed{display:flex;flex-direction:column;gap:10px}
+.msg{max-width:84%;border-radius:16px;padding:10px 12px;border:1px solid var(--line);background:var(--card)}
+.msg.me{align-self:flex-start;background:var(--sel)}
+.msg.ot{align-self:flex-end}
+.msg .h{font-size:12px;color:var(--mute);display:flex;gap:10px;justify-content:space-between}
+.msg .st{color:var(--gold);font-size:24px;letter-spacing:2px;line-height:1.2}
+.msg .tx{white-space:pre-wrap;word-break:break-word}
+.empty,.status{color:var(--mute);text-align:center;font-size:14px;padding:20px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:20px 0}
+.card label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
+input[type=text],input[type=date],textarea{border:1px solid var(--line);border-radius:12px;padding:9px;background:var(--bg);color:var(--ink);font:inherit}
+.btn{border:0;border-radius:12px;background:var(--acc);color:#fff;font:inherit;font-weight:700;padding:10px 16px}
+.btn:disabled{opacity:.5}
+#comp{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
+#comp .in{max-width:520px;margin:0 auto}
+.r1{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.stars button{background:none;border:0;font-size:34px;line-height:1;padding:0 2px;color:var(--line)}
+.stars button.on{color:var(--gold)}
+#day{width:150px;font-size:14px}
+.r2{display:flex;gap:8px;align-items:flex-end}
+#note{flex:1;min-height:42px;max-height:90px;resize:none}
+#hint{font-size:12px;color:var(--mute);min-height:16px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>يومنا 💞</header>
+<main>
+  <div id="setup" class="card" hidden>
+    <label>اسمك (يظهر للشخص الثاني)</label>
+    <input type="text" id="nameIn" maxlength="30" style="width:100%">
+    <label>كود الغرفة (اكتبوا نفس الكود الاثنين، والأفضل يكون طويل وسري)</label>
+    <input type="text" id="roomIn" maxlength="60" style="width:100%" dir="ltr" placeholder="مثلاً: ali-kawthi-7391">
+    <button class="btn" id="setupBtn" style="width:100%;margin-top:12px">دخول</button>
+  </div>
+  <div id="feed"></div>
+  <div class="status" id="status"></div>
+</main>
+<div id="comp" hidden><div class="in">
+  <div class="r1"><div class="stars" id="stars"></div><input type="date" id="day"></div>
+  <div class="r2"><textarea id="note" rows="1" maxlength="500" placeholder="اكتب شي عن يومك (اختياري)"></textarea><button class="btn" id="send">إرسال</button></div>
+  <div id="hint"></div>
+</div></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ====== ضع هنا إعدادات Firebase الخاصة بك (من Project settings > Your apps) ====== */
+var FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD9dk71wklnJju_rFCJ8K4OA5-bh3AUIDs",
+  authDomain: "yawmuna.firebaseapp.com",
+  projectId: "yawmuna",
+  storageBucket: "yawmuna.firebasestorage.app",
+  messagingSenderId: "585944035499",
+  appId: "1:585944035499:web:c27fd3b4c37beba7b6c7ee"
+};
+/* ================================================================================ */
+
+var mem={};
+function sget(k){try{return localStorage.getItem(k)}catch(e){return mem[k]||null}}
+function sset(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}
+function $(i){return document.getElementById(i)}
+function fmt(d){var m=d.getMonth()+1,x=d.getDate();return d.getFullYear()+"-"+(m<10?"0":"")+m+"-"+(x<10?"0":"")+x}
+function today(){return fmt(new Date())}
+function label(s){var p=s.split("-");var d=new Date(+p[0],+p[1]-1,+p[2]);var t=s===today()?"اليوم · ":"";try{return t+d.toLocaleDateString("ar",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}catch(e){return t+s}}
+function stars(n){n=n||0;return "★★★★★".slice(0,n)+"☆☆☆☆☆".slice(0,5-n)}
+
+var uid=sget("yw_uid");if(!uid){uid="u"+Math.random().toString(36).slice(2)+Date.now().toString(36);sset("yw_uid",uid)}
+var name=sget("yw_name"),room=sget("yw_room"),score=0,first=true,col=null;
+
+function renderStars(){
+  var box=$("stars");box.textContent="";
+  for(var i=0;i<5;i++)(function(i){var b=document.createElement("button");b.type="button";
+    b.textContent=i<score?"★":"☆";b.setAttribute("aria-label",(i+1)+" نجوم");
+    if(i<score)b.className="on";
+    b.onclick=function(){score=i+1;renderStars()};box.appendChild(b)})(i);
+}
+function renderFeed(list){
+  var feed=$("feed"),near=first||(window.innerHeight+window.scrollY>=document.body.scrollHeight-200);
+  feed.textContent="";
+  if(!list.length){var e=document.createElement("div");e.className="empty";e.textContent="ما في تقييمات بعد. قيّم أول يوم 💞";feed.appendChild(e)}
+  list.forEach(function(m){
+    var b=document.createElement("div");b.className="msg "+(m.uid===uid?"me":"ot");
+    var h=document.createElement("div");h.className="h";
+    var a=document.createElement("span");a.textContent=m.uid===uid?"أنت":(m.name||"الشخص الثاني");h.appendChild(a);
+    var d=document.createElement("span");d.textContent=label(m.day);h.appendChild(d);b.appendChild(h);
+    var s=document.createElement("div");s.className="st";s.textContent=stars(m.score);b.appendChild(s);
+    if(m.note){var t=document.createElement("div");t.className="tx";t.textContent=m.note;b.appendChild(t)}
+    feed.appendChild(b);
+  });
+  if(near)setTimeout(function(){window.scrollTo(0,document.body.scrollHeight)},0);
+  first=false;
+}
+function send(){
+  if(!score){$("hint").textContent="اختر عدد النجوم ⭐";return}
+  $("send").disabled=true;$("hint").textContent="";
+  col.add({uid:uid,name:name,day:$("day").value||today(),score:score,note:$("note").value.trim(),at:Date.now()})
+    .then(function(){score=0;$("note").value="";renderStars();$("send").disabled=false;first=true})
+    .catch(function(){$("hint").textContent="ما انحفظ. تأكد من الإنترنت ومن قواعد Firestore.";$("send").disabled=false});
+}
+function start(){
+  $("setup").hidden=true;$("comp").hidden=false;
+  col=firebase.firestore().collection("rooms").doc(room).collection("msgs");
+  $("status").textContent="جاري التحميل…";
+  col.orderBy("at").onSnapshot(function(s){
+    $("status").textContent="";
+    var l=[];s.forEach(function(d){l.push(d.data())});renderFeed(l);
+  },function(){$("status").textContent="صار خطأ بالتحميل. تأكد من إعدادات Firebase والقواعد."});
+}
+function setup(){
+  var n=$("nameIn").value.trim(),r=$("roomIn").value.trim().replace(/[\/\s]/g,"");
+  if(!n||!r)return;name=n;room=r;sset("yw_name",n);sset("yw_room",r);start();
+}
+$("day").value=today();$("day").max=today();
+$("send").onclick=send;$("setupBtn").onclick=setup;renderStars();
+if(FIREBASE_CONFIG.apiKey==="PASTE_HERE"){
+  $("status").textContent="لازم تضع إعدادات Firebase بأعلى الكود (داخل <script>) قبل ما يشتغل.";
+}else{
+  firebase.initializeApp(FIREBASE_CONFIG);
+  if(name&&room)start();else $("setup").hidden=false;
+}
+</script>
+</body>
+</html>
